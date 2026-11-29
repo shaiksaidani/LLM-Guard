@@ -73,3 +73,22 @@ def test_disabled_categories():
     assert result.is_threat is False
     assert result.threat_score == 0
     assert result.threat_level == ThreatLevel.SAFE
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"suspicious_threshold": -1},
+        {"malicious_threshold": 101},
+        {
+            "suspicious_threshold": 80,
+            "malicious_threshold": 50
+        },
+        {"max_prompt_length": 0},
+        {"nlp_injection_threshold": 1.5},
+        {"nlp_injection_threshold": -0.1},
+        {"nlp_threat_score": 101},
+    ],
+)
+def test_invalid_config_settings(settings):
+    with pytest.raises(ValueError):
+        ThreatDetectionConfig(**settings)
