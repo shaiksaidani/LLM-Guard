@@ -49,7 +49,7 @@ def test_api_process_endpoint():
     data = response.json()
 
     assert data["status"] == "success"
-    assert data["user_id"] == "saidani"
+    assert data["user_id"] == "shaiksaidani"
     assert data["request_id"].startswith("REQ-")
 
 
