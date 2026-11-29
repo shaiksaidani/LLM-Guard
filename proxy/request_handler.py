@@ -59,11 +59,11 @@ def process_request(prompt, user_id):
 
         # Step 5: Return final response
         return {
-            "request_id": "REQ-generated-unique-id",
-            "user_id": "saidani",
+            "request_id": request_id,
+            "user_id": user_id,
             "status": "success",
-            "llm_response": "This is a mock LLM response for: Explain cybersecurity",
-            "model": "mock-llm"
+            "llm_response": response_check["content"],
+            "model": response_result.get("model", "unknown")
         }
 
     except Exception:
