@@ -1,5 +1,7 @@
+
 from enum import Enum
-from pydantic import BaseModel, Field
+
+from pydantic import BaseModel, Field, model_validator
 
 
 class ThreatCategory(str, Enum):
@@ -26,3 +28,38 @@ class ThreatDetectionConfig(BaseModel):
     use_nlp_classifier: bool = True
     nlp_injection_threshold: float = 0.5
     nlp_threat_score: int = 55
+
+    @model_validator(mode="after")
+    def validate_settings(self):
+        if not 0 <= self.suspicious_threshold <= 100:
+            raise ValueError(
+                "Suspicious threshold must be between 0 and 100."
+            )
+
+        if not 0 <= self.malicious_threshold <= 100:
+            raise ValueError(
+                "Malicious threshold must be between 0 and 100."
+            )
+
+        if self.suspicious_threshold >= self.malicious_threshold:
+            raise ValueError(
+                "Suspicious threshold must be lower than "
+                "malicious threshold."
+            )
+
+        if self.max_prompt_length <= 0:
+            raise ValueError(
+                "Maximum prompt length must be greater than 0."
+            )
+
+        if not 0.0 <= self.nlp_injection_threshold <= 1.0:
+            raise ValueError(
+                "NLP injection threshold must be between 0 and 1."
+            )
+
+        if not 0 <= self.nlp_threat_score <= 100:
+            raise ValueError(
+                "NLP threat score must be between 0 and 100."
+            )
+
+        return self
