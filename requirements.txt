@@ -5,3 +5,7 @@ huggingface_hub
 transformers
 sentencepiece
 pytest
+Flask
+streamlit
+pandas
+plotly
