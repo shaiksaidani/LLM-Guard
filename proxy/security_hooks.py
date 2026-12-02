@@ -8,13 +8,15 @@ threat_detector = ThreatDetector()
 dlp_engine = DLP()
 
 
+
 def inspect_prompt(prompt, user_id):
     """
-    Inspect incoming prompts using Regex and DeBERTa
-    threat detection.
+    Inspect incoming prompts using AI threat detection
+    and DLP sensitive-data scanning.
     """
 
     try:
+        # Step 1: Detect jailbreaks and prompt injections.
         result = threat_detector.detect(prompt)
 
         if result.is_threat:
@@ -38,16 +40,38 @@ def inspect_prompt(prompt, user_id):
                 "reason": reason
             }
 
+        # Step 2: Scan and mask sensitive information.
+        dlp_result = dlp_engine.scan_prompt(
+            prompt,
+            mode=MaskingMode.FULL
+        )
+
+        # Step 3: Block if DLP scanning fails.
+        if not dlp_result.success:
+            return {
+                "allowed": False,
+                "content": "",
+                "reason": "DLP prompt inspection failed."
+            }
+
+        # Step 4: Return sanitized prompt.
         return {
             "allowed": True,
-            "content": prompt,
-            "reason": None
+            "content": dlp_result.sanitized_prompt,
+            "reason": None,
+            "dlp_report": {
+                "sensitive_data_detected": (
+                    dlp_result.sensitive_data_detected
+                ),
+                "detection_count": dlp_result.detection_count,
+                "risk_level": dlp_result.risk_level
+            }
         }
 
     except Exception:
         return {
             "allowed": False,
-            "content": prompt,
+            "content": "",
             "reason": "Prompt security inspection failed."
         }
 
