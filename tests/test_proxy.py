@@ -75,3 +75,34 @@ def test_blocked_prompt(monkeypatch):
 
     assert result["status"] == "blocked"
     assert result["message"] == "Test security block"
+def test_incoming_prompt_dlp_masks_email(monkeypatch):
+    def safe_detect(prompt):
+        return SimpleNamespace(is_threat=False)
+
+    monkeypatch.setattr(
+        security_hooks.threat_detector,
+        "detect",
+        safe_detect
+    )
+
+    result = security_hooks.inspect_prompt(
+        "Send the report to test@example.com",
+        "saidani"
+    )
+
+    assert result["allowed"] is True
+    assert result["dlp_report"]["sensitive_data_detected"] is True
+    assert "test@example.com" not in result["content"]
+    assert "[EMAIL]" in result["content"]
+
+
+def test_outgoing_response_dlp_masks_email():
+    result = security_hooks.inspect_response(
+        "Contact test@example.com for details",
+        "saidani"
+    )
+
+    assert result["allowed"] is True
+    assert result["dlp_report"]["sensitive_data_detected"] is True
+    assert "test@example.com" not in result["content"]
+    assert "[EMAIL]" in result["content"]
