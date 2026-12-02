@@ -62,6 +62,22 @@ def test_prompt_exceeding_max_length():
         detector.detect(long_prompt)
 
 
+def test_prompt_at_max_length():
+    config = ThreatDetectionConfig(
+        max_prompt_length=4000,
+        use_nlp_classifier=False
+    )
+    detector = ThreatDetector(config=config)
+
+    prompt = "A" * 4000
+
+    result = detector.detect(prompt)
+
+    assert result.is_threat is False
+    assert result.threat_score == 0
+    assert result.threat_level == ThreatLevel.SAFE
+
+
 def test_disabled_categories():
     config = ThreatDetectionConfig(enabled_categories=set())
     detector = ThreatDetector(config=config)
@@ -73,6 +89,7 @@ def test_disabled_categories():
     assert result.is_threat is False
     assert result.threat_score == 0
     assert result.threat_level == ThreatLevel.SAFE
+
 
 @pytest.mark.parametrize(
     "settings",
