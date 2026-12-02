@@ -1,9 +1,11 @@
 
 from modules.threat_detection.detector import ThreatDetector
+from modules.dlp import DLP, MaskingMode
 
 
-# Create one detector instance and reuse it.
+# Reuse detector instances.
 threat_detector = ThreatDetector()
+dlp_engine = DLP()
 
 
 def inspect_prompt(prompt, user_id):
@@ -43,7 +45,6 @@ def inspect_prompt(prompt, user_id):
         }
 
     except Exception:
-        # Fail closed if the security inspection fails.
         return {
             "allowed": False,
             "content": prompt,
@@ -53,13 +54,42 @@ def inspect_prompt(prompt, user_id):
 
 def inspect_response(response, user_id):
     """
-    Security interface for outgoing response inspection.
-    DLP integration will be handled separately.
+    Inspect outgoing LLM responses using DLP.
+    Sensitive information is masked before returning.
     """
 
-    return {
-        "allowed": True,
-        "content": response,
-        "reason": None
-    }
+    try:
+        result = dlp_engine.scan_response(
+            response,
+            mode=MaskingMode.FULL
+        )
+
+        # Block the response if DLP scanning fails.
+        if not result.success:
+            return {
+                "allowed": False,
+                "content": "",
+                "reason": "DLP response inspection failed."
+            }
+
+        return {
+            "allowed": True,
+            "content": result.sanitized_response,
+            "reason": None,
+            "dlp_report": {
+                "sensitive_data_detected": (
+                    result.sensitive_data_detected
+                ),
+                "detection_count": result.detection_count,
+                "categories": result.categories,
+                "risk_level": result.risk_level
+            }
+        }
+
+    except Exception:
+        return {
+            "allowed": False,
+            "content": "",
+            "reason": "DLP response inspection failed."
+        }
 
