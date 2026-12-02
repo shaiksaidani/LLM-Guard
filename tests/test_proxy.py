@@ -4,6 +4,8 @@ from fastapi.testclient import TestClient
 from proxy.main import app
 from proxy.request_handler import process_request
 from proxy.response_handler import process_response
+from types import SimpleNamespace
+import proxy.security_hooks as security_hooks
 
 
 client = TestClient(app)
