@@ -462,3 +462,69 @@ class TestSecurityAndPrivacy:
             assert "Secret123" not in repr_str
             assert "sk-example123456789" not in str_str
             assert "Secret123" not in str_str
+
+
+# ==============================================================================
+# 14. EDGE CASES & CONFIGURATION BOUNDARY TESTS
+# ==============================================================================
+
+class TestDLPEdgeCases:
+
+    def test_multiline_pem_private_key_block_redaction(self, dlp):
+        pem_text = (
+            "Deploy key:\n"
+            "-----BEGIN RSA PRIVATE KEY-----\n"
+            "MIIEowIBAAKCAQEA0Z3VS5JJcds3xfn/ygWyF8PbnGy0AHB7M\n"
+            "-----END RSA PRIVATE KEY-----\n"
+            "End of config."
+        )
+        res = dlp.scan_prompt(pem_text)
+        assert res.sensitive_data_detected is True
+        assert "[API_KEY]" in res.sanitized_prompt
+        assert "MIIEowIBAAKCAQEA" not in res.sanitized_prompt
+        assert "End of config." in res.sanitized_prompt
+
+    def test_repeated_identical_sensitive_values(self, dlp):
+        text = "Primary: lokesh@gmail.com, Backup: lokesh@gmail.com"
+        res = dlp.scan_prompt(text)
+        assert res.detection_count == 2
+        assert res.sanitized_prompt == "Primary: [EMAIL], Backup: [EMAIL]"
+
+    def test_email_at_string_boundaries(self, dlp):
+        res = dlp.scan_prompt("lokesh@gmail.com")
+        assert res.detection_count == 1
+        assert res.sanitized_prompt == "[EMAIL]"
+
+    def test_disabled_category_config_skips_detection(self):
+        cfg = DLPConfig(enabled_categories={SensitiveDataCategory.EMAIL})
+        custom_dlp = DLP(config=cfg)
+        res = custom_dlp.scan_prompt("Email lokesh@gmail.com from 192.168.1.10")
+        assert res.detection_count == 1
+        assert res.sanitized_prompt == "Email [EMAIL] from 192.168.1.10"
+
+    def test_strict_verhoeff_aadhaar_validation(self):
+        cfg = DLPConfig(enable_verhoeff_validation=True)
+        strict_dlp = DLP(config=cfg)
+        # 123456789012 fails Verhoeff checksum
+        invalid_res = strict_dlp.scan_prompt("Candidate 123456789012")
+        aadhaar_hits = [d for d in invalid_res.detections if d["category"] == "AADHAAR"]
+        assert len(aadhaar_hits) == 0
+
+        # 234567890129 -> verify dynamically with validate_verhoeff or construct valid synthetic
+        from modules.dlp.detector import validate_verhoeff
+        valid_num = next(
+            f"23456789012{d}" for d in range(10) if validate_verhoeff(f"23456789012{d}")
+        )
+        valid_res = strict_dlp.scan_prompt(f"Candidate {valid_num}")
+        assert valid_res.detection_count == 1
+        assert valid_res.detections[0]["category"] == "AADHAAR"
+
+    def test_response_scanner_partial_mode_and_risk_precedence(self, dlp):
+        text = "Host 192.168.1.10 used key sk-example123456789"
+        res = dlp.scan_response(text, mode=MaskingMode.PARTIAL)
+        assert res.sensitive_data_detected is True
+        assert res.detection_count == 2
+        assert res.risk_level == "CRITICAL"
+        assert "192.168.*.*" in res.sanitized_response
+        assert "[API_KEY]" in res.sanitized_response
+        assert "sk-example123456789" not in res.sanitized_response
