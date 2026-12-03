@@ -3,8 +3,9 @@ Pydantic schemas and data structures for the LLM-Guard Firewall Rules Engine.
 """
 
 from enum import Enum
+import re
 from typing import Any, Dict, List, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class RuleAction(str, Enum):
@@ -37,6 +38,17 @@ class FirewallRule(BaseModel):
     case_sensitive: bool = Field(default=False, description="Whether matching is case-sensitive.")
     severity: str = Field(default="HIGH", description="Severity level: LOW, MEDIUM, HIGH, CRITICAL.")
     risk_points: int = Field(default=50, ge=0, le=100, description="Risk score contribution when triggered.")
+
+    @field_validator("patterns")
+    @classmethod
+    def validate_regex_patterns(cls, patterns: List[str]) -> List[str]:
+        """Fail fast if a configured regex pattern is syntactically invalid."""
+        for pat in patterns:
+            try:
+                re.compile(pat)
+            except re.error as exc:
+                raise ValueError(f"Invalid regex pattern in firewall rule: {exc}") from exc
+        return patterns
 
 
 class RuleMatch(BaseModel):

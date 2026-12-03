@@ -41,6 +41,20 @@ class FirewallEngine:
         self.config.rules = [r for r in self.config.rules if r.id != rule.id]
         self.config.rules.append(rule)
 
+    def set_rule_enabled(self, rule_id: str, enabled: bool) -> Optional[FirewallRule]:
+        """Enables or disables a rule by ID; returns the updated rule or None if not found."""
+        for rule in self.config.rules:
+            if rule.id == rule_id:
+                rule.enabled = enabled
+                return rule
+        return None
+
+    def remove_rule(self, rule_id: str) -> bool:
+        """Removes a rule by ID; returns True if a rule was removed."""
+        before = len(self.config.rules)
+        self.config.rules = [r for r in self.config.rules if r.id != rule_id]
+        return len(self.config.rules) < before
+
     def evaluate(self, prompt: Any, request_id: Optional[str] = None) -> FirewallEvaluationResult:
         """
         Evaluates an incoming prompt against validation and firewall rules.

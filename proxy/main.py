@@ -1,5 +1,6 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
 
 from backend.security_pipeline import security_pipeline
 from proxy.llm_client import generate_response
@@ -168,6 +169,23 @@ def list_security_rules():
             }
             for r in rules
         ],
+    }
+
+
+class RuleToggleRequest(BaseModel):
+    enabled: bool
+
+
+@app.patch("/api/v1/security/rules/{rule_id}")
+def toggle_security_rule(rule_id: str, body: RuleToggleRequest):
+    """Enables or disables a configured firewall rule by ID."""
+    updated = security_pipeline.firewall_engine.set_rule_enabled(rule_id, body.enabled)
+    if updated is None:
+        raise HTTPException(status_code=404, detail=f"Firewall rule '{rule_id}' not found.")
+    return {
+        "id": updated.id,
+        "name": updated.name,
+        "enabled": updated.enabled,
     }
 
 

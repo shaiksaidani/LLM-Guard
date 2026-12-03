@@ -98,6 +98,36 @@ class TestFirewallRulesEngine:
         assert res.decision == RuleAction.BLOCK
         assert res.primary_rule == "HIGH-PRI"
 
+    def test_invalid_regex_in_rule_raises_validation_error(self):
+        with pytest.raises(ValueError, match="Invalid regex pattern"):
+            FirewallRule(
+                id="BAD-REGEX",
+                name="Broken Regex",
+                rule_type=RuleType.PATTERN,
+                patterns=["[unclosed("],
+            )
+
+    def test_zero_width_and_control_characters_blocked(self):
+        fw = FirewallEngine()
+        for sneaky in ["Explain\u200b encryption", "Hello\x07world", "Test\ufeffprompt"]:
+            res = fw.evaluate(sneaky)
+            assert res.decision == RuleAction.BLOCK
+            assert res.allowed is False
+            assert res.primary_rule == "FW-VAL-001"
+
+    def test_rule_toggle_and_remove_api(self):
+        # Toggle an existing rule off and back on via API
+        disable_resp = client.patch("/api/v1/security/rules/FW-KW-001", json={"enabled": False})
+        assert disable_resp.status_code == 200
+        assert disable_resp.json()["enabled"] is False
+
+        enable_resp = client.patch("/api/v1/security/rules/FW-KW-001", json={"enabled": True})
+        assert enable_resp.status_code == 200
+        assert enable_resp.json()["enabled"] is True
+
+        missing_resp = client.patch("/api/v1/security/rules/NON-EXISTENT", json={"enabled": False})
+        assert missing_resp.status_code == 404
+
 
 # ==============================================================================
 # 2. AI JAILBREAK DETECTION & MODEL FAILURE FALLBACK TESTS

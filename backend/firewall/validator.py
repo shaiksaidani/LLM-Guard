@@ -2,8 +2,12 @@
 Input and prompt length validator for the Firewall Rules Engine.
 """
 
+import re
 from typing import Any, Optional, Tuple
 from backend.firewall.config import FirewallConfig
+
+_ZERO_WIDTH_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\ufeff]")
+_CONTROL_CHAR_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
 class PromptValidator:
@@ -41,7 +45,10 @@ class PromptValidator:
                 prompt_len,
             )
 
-        if "\x00" in prompt:
-            return False, "Prompt contains forbidden null-byte control characters.", prompt_len
+        if "\x00" in prompt or _CONTROL_CHAR_RE.search(prompt):
+            return False, "Prompt contains forbidden control characters.", prompt_len
+
+        if _ZERO_WIDTH_RE.search(prompt):
+            return False, "Prompt contains forbidden invisible zero-width obfuscation characters.", prompt_len
 
         return True, None, prompt_len
