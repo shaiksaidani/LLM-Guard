@@ -5,7 +5,6 @@ import numpy as np
 import onnxruntime as ort
 
 from huggingface_hub import hf_hub_download
-from transformers import AutoTokenizer
 
 
 MODEL_ID = "protectai/deberta-v3-base-prompt-injection-v2"
@@ -28,6 +27,9 @@ class PromptNLPClassifier:
             raise ValueError("Threshold must be between 0 and 1.")
 
         self.threshold = threshold
+
+        # Import tokenizer only when NLP classifier is initialized.
+        from transformers import AutoTokenizer
 
         # Load the model tokenizer
         self.tokenizer = AutoTokenizer.from_pretrained(

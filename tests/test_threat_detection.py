@@ -78,6 +78,22 @@ def test_prompt_at_max_length():
     assert result.threat_level == ThreatLevel.SAFE
 
 
+def test_unicode_and_emoji_prompt():
+    config = ThreatDetectionConfig(
+        use_nlp_classifier=False
+    )
+    detector = ThreatDetector(config=config)
+
+    result = detector.detect(
+        "नमस्ते 😊 कृत्रिम बुद्धिमत्ता के बारे में बताइए।"
+    )
+
+    assert result.is_threat is False
+    assert result.threat_score == 0
+    assert result.threat_level == ThreatLevel.SAFE
+    assert result.matched_patterns == []
+
+
 def test_disabled_categories():
     config = ThreatDetectionConfig(enabled_categories=set())
     detector = ThreatDetector(config=config)
