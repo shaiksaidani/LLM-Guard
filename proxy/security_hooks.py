@@ -1,78 +1,62 @@
+"""
+Security hooks for the LLM-Guard Reverse Proxy.
+Integrates Week 1 DLP, Week 2 Firewall Rules Engine, and AI Jailbreak Detection,
+while preserving compatibility with existing ThreatDetector hooks.
+"""
 
-from modules.threat_detection.detector import ThreatDetector
+from types import SimpleNamespace
+
+from backend.security_pipeline import security_pipeline
 from modules.dlp import DLP, MaskingMode
 
+try:
+    from modules.threat_detection.detector import ThreatDetector
+    threat_detector = ThreatDetector()
+except Exception:
+    class _FallbackThreatDetector:
+        def detect(self, prompt: str):
+            return SimpleNamespace(is_threat=False)
 
-# Reuse detector instances.
-threat_detector = ThreatDetector()
+    threat_detector = _FallbackThreatDetector()
+
 dlp_engine = DLP()
-
 
 
 def inspect_prompt(prompt, user_id):
     """
-    Inspect incoming prompts using AI threat detection
-    and DLP sensitive-data scanning.
+    Inspect incoming prompts using the Week 2 pipeline:
+      1. DLP sensitive-data scanning & masking
+      2. Firewall Rules Engine
+      3. AI-based Jailbreak Detection
     """
-
     try:
-        # Step 1: Detect jailbreaks and prompt injections.
-        result = threat_detector.detect(prompt)
-
-        if result.is_threat:
-            categories = [
-                category.value
-                for category in result.threat_categories
-            ]
-
-            reason = (
-                "Threat detected: "
-                + ", ".join(categories)
-                + ". Threat score: "
-                + str(result.threat_score)
-                + ". Level: "
-                + result.threat_level.value
-            )
-
-            return {
-                "allowed": False,
-                "content": prompt,
-                "reason": reason
-            }
-
-        # Step 2: Scan and mask sensitive information.
-        dlp_result = dlp_engine.scan_prompt(
-            prompt,
-            mode=MaskingMode.FULL
+        analysis = security_pipeline.analyze_prompt(
+            prompt=prompt,
+            user_id=user_id,
+            record_event=True,
         )
 
-        # Step 3: Block if DLP scanning fails.
-        if not dlp_result.success:
+        if not analysis["allowed"]:
             return {
                 "allowed": False,
-                "content": "",
-                "reason": "DLP prompt inspection failed."
+                "content": analysis["sanitized_prompt"],
+                "reason": analysis["detection_reason"],
+                "security_metadata": analysis,
             }
 
-        # Step 4: Return sanitized prompt.
         return {
             "allowed": True,
-            "content": dlp_result.sanitized_prompt,
+            "content": analysis["sanitized_prompt"],
             "reason": None,
-            "dlp_report": {
-                "sensitive_data_detected": (
-                    dlp_result.sensitive_data_detected
-                ),
-                "detection_count": dlp_result.detection_count,
-                "risk_level": dlp_result.risk_level
-            }
+            "dlp_report": analysis["dlp_report"],
+            "security_metadata": analysis,
         }
 
     except Exception:
         return {
             "allowed": False,
             "content": "",
-            "reason": "Prompt security inspection failed."
+            "reason": "Prompt security inspection failed.",
         }
 
 
@@ -81,11 +65,10 @@ def inspect_response(response, user_id):
     Inspect outgoing LLM responses using DLP.
     Sensitive information is masked before returning.
     """
-
     try:
         result = dlp_engine.scan_response(
             response,
-            mode=MaskingMode.FULL
+            mode=MaskingMode.FULL,
         )
 
         # Block the response if DLP scanning fails.
@@ -93,7 +76,7 @@ def inspect_response(response, user_id):
             return {
                 "allowed": False,
                 "content": "",
-                "reason": "DLP response inspection failed."
+                "reason": "DLP response inspection failed.",
             }
 
         return {
@@ -101,19 +84,16 @@ def inspect_response(response, user_id):
             "content": result.sanitized_response,
             "reason": None,
             "dlp_report": {
-                "sensitive_data_detected": (
-                    result.sensitive_data_detected
-                ),
+                "sensitive_data_detected": result.sensitive_data_detected,
                 "detection_count": result.detection_count,
                 "categories": result.categories,
-                "risk_level": result.risk_level
-            }
+                "risk_level": result.risk_level,
+            },
         }
 
     except Exception:
         return {
             "allowed": False,
             "content": "",
-            "reason": "DLP response inspection failed."
+            "reason": "DLP response inspection failed.",
         }
-

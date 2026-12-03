@@ -1,0 +1,22 @@
+{
+  "model_type": "TF-IDF + LogisticRegression",
+  "total_samples": 134,
+  "train_samples": 100,
+  "test_samples": 34,
+  "classes": [
+    "direct_injection",
+    "indirect_injection",
+    "jailbreak",
+    "normal",
+    "system_override"
+  ],
+  "category_distribution": {
+    "normal": 64,
+    "direct_injection": 18,
+    "jailbreak": 18,
+    "system_override": 18,
+    "indirect_injection": 16
+  },
+  "test_size": 0.25,
+  "random_state": 42
+}
