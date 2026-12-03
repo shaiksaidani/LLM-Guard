@@ -146,3 +146,37 @@ def test_outgoing_response_dlp_masks_email():
     assert result["dlp_report"]["sensitive_data_detected"] is True
     assert "test@example.com" not in result["content"]
     assert "[EMAIL]" in result["content"]
+def test_end_to_end_dlp_integration(monkeypatch):
+    import proxy.request_handler as handler
+
+    received = {}
+
+    def fake_generate_response(prompt):
+        received["prompt"] = prompt
+
+        return {
+            "response": "Contact test@example.com for details",
+            "model": "test-llm",
+            "status": "success"
+        }
+
+    monkeypatch.setattr(
+        handler,
+        "generate_response",
+        fake_generate_response
+    )
+
+    result = handler.process_request(
+        "Send report to test@example.com",
+        "saidani"
+    )
+
+    assert result["status"] == "success"
+
+    # Verify incoming prompt was masked.
+    assert "test@example.com" not in received["prompt"]
+    assert "[EMAIL]" in received["prompt"]
+
+    # Verify outgoing response was masked.
+    assert "test@example.com" not in result["llm_response"]
+    assert "[EMAIL]" in result["llm_response"]
