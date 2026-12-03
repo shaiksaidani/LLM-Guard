@@ -203,3 +203,9 @@ def security_events(limit: int = 50):
         "count": len(events),
         "events": events,
     }
+
+
+@app.get("/api/v1/security/stats")
+def security_stats():
+    """Returns aggregated security decision statistics."""
+    return security_pipeline.event_store.get_stats()

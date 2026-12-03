@@ -15,6 +15,7 @@ from threading import Lock
 from typing import Any, Deque, Dict, List, Optional
 import uuid
 
+from backend.audit_logger import SecurityAuditLogger
 from backend.firewall import FirewallEngine, FirewallEvaluationResult, RuleAction
 from modules.dlp import DLP, MaskingMode
 
@@ -36,19 +37,50 @@ JailbreakPredictor, JailbreakPrediction = _load_jailbreak_predictor_class()
 
 
 class SecurityEventStore:
-    """Thread-safe bounded store of security events (never stores raw prompts or secrets)."""
+    """Thread-safe bounded store of security events backed by JSONL audit logging."""
 
-    def __init__(self, maxlen: int = 200):
+    def __init__(self, maxlen: int = 200, audit_logger: Optional[SecurityAuditLogger] = None):
         self._events: Deque[Dict[str, Any]] = deque(maxlen=maxlen)
         self._lock = Lock()
+        self.audit_logger = audit_logger or SecurityAuditLogger()
 
     def record(self, event: Dict[str, Any]) -> None:
         with self._lock:
             self._events.appendleft(event)
+        try:
+            self.audit_logger.log_event(event)
+        except Exception:
+            pass
 
     def list_events(self, limit: int = 50) -> List[Dict[str, Any]]:
         with self._lock:
             return list(self._events)[:limit]
+
+    def get_stats(self) -> Dict[str, Any]:
+        with self._lock:
+            events = list(self._events)
+        total = len(events)
+        allowed = sum(1 for e in events if e.get("allowed") is True)
+        blocked = total - allowed
+        dlp_hits = sum(1 for e in events if e.get("dlp_detected") is True)
+        rules: Dict[str, int] = {}
+        cats: Dict[str, int] = {}
+        for e in events:
+            r = e.get("triggered_rule")
+            if r:
+                rules[r] = rules.get(r, 0) + 1
+            c = e.get("detection_category")
+            if c:
+                cats[c] = cats.get(c, 0) + 1
+        return {
+            "total_events": total,
+            "allowed_count": allowed,
+            "blocked_count": blocked,
+            "block_rate": round(blocked / total, 4) if total > 0 else 0.0,
+            "dlp_detections": dlp_hits,
+            "top_triggered_rules": rules,
+            "category_breakdown": cats,
+        }
 
     def clear(self) -> None:
         with self._lock:
