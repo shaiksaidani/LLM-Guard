@@ -5,3 +5,9 @@ huggingface_hub
 transformers
 sentencepiece
 pytest
+fastapi
+uvicorn
+httpx
+scikit-learn
+joblib
+pandas
