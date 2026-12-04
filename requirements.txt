@@ -1,3 +1,4 @@
+
 pydantic
 numpy
 onnxruntime
@@ -5,7 +6,12 @@ huggingface_hub
 transformers
 sentencepiece
 pytest
+fastapi
+uvicorn
+httpx
+scikit-learn
+joblib
+pandas
 Flask
 streamlit
-pandas
 plotly
