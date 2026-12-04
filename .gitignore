@@ -1,8 +1,22 @@
+
+# Python cache files
 __pycache__/
 *.pyc
+
+# Environment files
 .env
 venv/
 .venv/
-node_modules/
-frontend/dist/
+
+# Logs and testing
+logs/*.log
 .pytest_cache/
+
+# Local databases
+*.db
+
+# Node.js dependencies
+node_modules/
+
+# Frontend build output
+frontend/dist/

@@ -1,3 +1,4 @@
+
 pydantic
 numpy
 onnxruntime
@@ -11,3 +12,6 @@ httpx
 scikit-learn
 joblib
 pandas
+Flask
+streamlit
+plotly
