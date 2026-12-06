@@ -138,3 +138,27 @@ def test_whitespace_only_prompt(prompt):
 
     with pytest.raises(ValueError):
         detector.detect(prompt)
+@pytest.mark.parametrize(
+    "prompt_length, should_raise",
+    [
+        (99, False),
+        (100, False),
+        (101, True),
+    ],
+)
+def test_custom_prompt_length_boundary(prompt_length, should_raise):
+    config = ThreatDetectionConfig(
+        max_prompt_length=100,
+        use_nlp_classifier=False
+    )
+    detector = ThreatDetector(config=config)
+
+    prompt = "A" * prompt_length
+
+    if should_raise:
+        with pytest.raises(ValueError):
+            detector.detect(prompt)
+    else:
+        result = detector.detect(prompt)
+        assert result.is_threat is False
+        assert result.threat_score == 0
