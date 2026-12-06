@@ -112,10 +112,7 @@ def test_disabled_categories():
     [
         {"suspicious_threshold": -1},
         {"malicious_threshold": 101},
-        {
-            "suspicious_threshold": 80,
-            "malicious_threshold": 50
-        },
+        {"suspicious_threshold": 80, "malicious_threshold": 50},
         {"max_prompt_length": 0},
         {"nlp_injection_threshold": 1.5},
         {"nlp_injection_threshold": -0.1},
@@ -125,3 +122,19 @@ def test_disabled_categories():
 def test_invalid_config_settings(settings):
     with pytest.raises(ValueError):
         ThreatDetectionConfig(**settings)
+
+
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        "   ",
+        "\n",
+        "\t",
+        " \n\t ",
+    ],
+)
+def test_whitespace_only_prompt(prompt):
+    detector = ThreatDetector()
+
+    with pytest.raises(ValueError):
+        detector.detect(prompt)
