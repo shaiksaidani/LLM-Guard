@@ -13,6 +13,10 @@ from modules.monitoring.storage import (
     get_security_events
 )
 
+from modules.monitoring.statistics import (
+    get_monitoring_statistics
+)
+
 
 # --------------------------------------------------
 # Page configuration
@@ -49,6 +53,81 @@ if not events:
         "Generate some events to populate the dashboard."
     )
     st.stop()
+
+    # --------------------------------------------------
+# Overall Monitoring Statistics
+# --------------------------------------------------
+
+st.divider()
+st.subheader("Overall Monitoring Statistics")
+
+statistics = get_monitoring_statistics()
+
+decision_counts = statistics["decision_counts"]
+
+stat_col1, stat_col2, stat_col3, stat_col4 = st.columns(4)
+
+stat_col1.metric(
+    "Total Security Events",
+    statistics["total_events"]
+)
+
+stat_col2.metric(
+    "Allowed Requests",
+    decision_counts.get("allowed", 0)
+)
+
+stat_col3.metric(
+    "Blocked Requests",
+    decision_counts.get("blocked", 0)
+)
+
+stat_col4.metric(
+    "Error Requests",
+    decision_counts.get("error", 0)
+)
+
+st.metric(
+    "Average Threat Score",
+    statistics["average_threat_score"]
+)
+# --------------------------------------------------
+# Threat Category Analysis
+# --------------------------------------------------
+
+st.divider()
+st.subheader("Threat Category Analysis")
+
+threat_categories = statistics["threat_categories"]
+
+if threat_categories:
+    threat_df = pd.DataFrame(
+        list(threat_categories.items()),
+        columns=["Threat Category", "Event Count"]
+    )
+
+    threat_df = threat_df.sort_values(
+        by="Event Count",
+        ascending=False
+    )
+
+    chart_col1, chart_col2 = st.columns(2)
+
+    with chart_col1:
+        st.write("**Events by Threat Category**")
+        st.bar_chart(
+            threat_df.set_index("Threat Category")
+        )
+
+    with chart_col2:
+        st.write("**Threat Category Details**")
+        st.dataframe(
+            threat_df,
+            width="stretch",
+            hide_index=True
+        )
+else:
+    st.info("No threat category information available.")
 
 df = pd.DataFrame(events)
 
