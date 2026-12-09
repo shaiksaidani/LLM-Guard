@@ -67,6 +67,7 @@ def chat_endpoint(request: ChatRequest):
     analysis = security_pipeline.analyze_prompt(
         prompt=request.prompt,
         user_id=request.user_id,
+        role=request.role,
         record_event=True,
     )
     request_id = analysis["request_id"]
@@ -143,6 +144,7 @@ def analyze_prompt_security(request: ChatRequest):
     return security_pipeline.analyze_prompt(
         prompt=request.prompt,
         user_id=request.user_id,
+        role=request.role,
         record_event=True,
     )
 

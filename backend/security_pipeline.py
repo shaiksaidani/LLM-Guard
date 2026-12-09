@@ -16,6 +16,8 @@ from typing import Any, Deque, Dict, List, Optional
 import uuid
 
 from backend.firewall import FirewallEngine, FirewallEvaluationResult, RuleAction
+from backend.firewall.access_control import AccessControl, access_control as default_access_control
+from backend.firewall.normalizer import normalize_prompt
 from modules.dlp import DLP, MaskingMode
 
 # Dynamically load ai-security/predict.py (folder name contains hyphen)
@@ -67,11 +69,13 @@ class SecurityPipeline:
         firewall_engine: Optional[FirewallEngine] = None,
         jailbreak_predictor: Optional[Any] = None,
         event_store: Optional[SecurityEventStore] = None,
+        access_control: Optional[AccessControl] = None,
     ):
         self.dlp_engine = dlp_engine or DLP()
         self.firewall_engine = firewall_engine or FirewallEngine()
         self.jailbreak_predictor = jailbreak_predictor or JailbreakPredictor(fail_closed=True)
         self.event_store = event_store or SecurityEventStore()
+        self.access_control = access_control or default_access_control
 
     def analyze_prompt(
         self,
@@ -79,6 +83,7 @@ class SecurityPipeline:
         user_id: str = "anonymous",
         request_id: Optional[str] = None,
         record_event: bool = True,
+        role: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Executes the full Week 2 ingress security pipeline:
@@ -116,6 +121,18 @@ class SecurityPipeline:
             if record_event:
                 self._record_safe_event(result)
             return result
+
+        # Step 0.5: Access control (RBAC, rate limit, role-based length, input hygiene).
+        # role=None keeps the old behaviour (no access control) for existing callers.
+        access_policy = None
+        if role is not None:
+            access = self.access_control.check(prompt, user_id=user_id, role=role)
+            if not access.allowed:
+                result = self._access_denied_result(req_id, timestamp, user_id, access)
+                if record_event:
+                    self._record_safe_event(result)
+                return result
+            access_policy = access.policy
 
         # Step 1: Existing DLP Pipeline (sanitize sensitive data before downstream checks)
         dlp_result = self.dlp_engine.scan_prompt(prompt, mode=MaskingMode.FULL)
@@ -158,8 +175,17 @@ class SecurityPipeline:
         }
 
         # Step 2: Firewall Rules Engine
+        # Normalize (unicode / zero-width tricks) for screening only.
+        # The LLM still receives sanitized_prompt unchanged.
+        screened_prompt = normalize_prompt(sanitized_prompt)
         fw_result: FirewallEvaluationResult = self.firewall_engine.evaluate(
-            sanitized_prompt, request_id=req_id
+            screened_prompt, request_id=req_id
+        )
+        # Strict roles (e.g. guest) treat FLAG as BLOCK
+        blocked_by_role = (
+            access_policy is not None
+            and access_policy.block_on_flag
+            and fw_result.decision == RuleAction.FLAG
         )
         fw_report = {
             "decision": fw_result.decision.value,
@@ -169,7 +195,7 @@ class SecurityPipeline:
             "prompt_length": fw_result.prompt_length,
         }
 
-        if not fw_result.allowed:
+        if not fw_result.allowed or blocked_by_role:
             result = {
                 "request_id": req_id,
                 "timestamp": timestamp,
@@ -195,7 +221,7 @@ class SecurityPipeline:
             return result
 
         # Step 3: AI-Based Jailbreak Detection
-        ai_result = self.jailbreak_predictor.predict(sanitized_prompt)
+        ai_result = self.jailbreak_predictor.predict(screened_prompt)
         ai_report = {
             "is_malicious": ai_result.is_malicious,
             "predicted_category": ai_result.predicted_category,
@@ -260,6 +286,34 @@ class SecurityPipeline:
         if record_event:
             self._record_safe_event(result)
         return result
+
+    @staticmethod
+    def _access_denied_result(req_id, timestamp, user_id, access) -> Dict[str, Any]:
+        """Result dict (same shape as other blocked results) for access-control denials."""
+        return {
+            "request_id": req_id,
+            "timestamp": timestamp,
+            "user_id": user_id,
+            "allowed": False,
+            "security_decision": "BLOCK",
+            "risk_score": 80,
+            "detection_category": "ACCESS_CONTROL",
+            "triggered_rule": access.rule_id,
+            "detection_reason": access.reason,
+            "sanitized_prompt": "",
+            "sanitized_prompt_status": "NOT_SCANNED",
+            "dlp_report": {
+                "sensitive_data_detected": False,
+                "detection_count": 0,
+                "risk_level": "NONE",
+            },
+            "firewall_report": {
+                "decision": "BLOCK",
+                "risk_score": 80,
+                "triggered_rules": [access.rule_id],
+            },
+            "ai_report": None,
+        }
 
     def _record_safe_event(self, analysis: Dict[str, Any]) -> None:
         """Records a privacy-safe summary of the security decision (no raw prompt)."""
