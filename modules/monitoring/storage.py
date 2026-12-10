@@ -56,7 +56,6 @@ def save_security_event(event):
         "timestamp"
     ]
 
-    # Validate required event fields
     if not isinstance(event, dict):
         raise ValueError("Event must be a dictionary")
 
@@ -101,6 +100,7 @@ def save_security_event(event):
     finally:
         connection.close()
 
+
 def get_security_events(limit=100):
     """
     Retrieve the latest security events from SQLite.
@@ -125,6 +125,34 @@ def get_security_events(limit=100):
         events = [dict(row) for row in cursor.fetchall()]
 
         return events
+
+    finally:
+        connection.close()
+
+
+def get_security_event_by_id(event_id):
+    """
+    Retrieve one security event using its event ID.
+    """
+
+    if not isinstance(event_id, str) or not event_id.strip():
+        raise ValueError("event_id must be a non-empty string")
+
+    connection = sqlite3.connect(DATABASE_PATH)
+
+    try:
+        connection.row_factory = sqlite3.Row
+        cursor = connection.cursor()
+
+        cursor.execute("""
+            SELECT *
+            FROM security_events
+            WHERE event_id = ?
+        """, (event_id.strip(),))
+
+        event = cursor.fetchone()
+
+        return dict(event) if event is not None else None
 
     finally:
         connection.close()

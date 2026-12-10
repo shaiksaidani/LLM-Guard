@@ -10,7 +10,8 @@ import pandas as pd
 
 from modules.monitoring.storage import (
     initialize_database,
-    get_security_events
+    get_security_events,
+    get_security_event_by_id
 )
 
 from modules.monitoring.statistics import (
@@ -372,3 +373,88 @@ st.download_button(
 if st.button("Refresh Dashboard"):
     st.cache_data.clear()
     st.rerun()
+
+
+# --------------------------------------------------
+# Security Event Investigation
+# --------------------------------------------------
+
+st.divider()
+st.subheader("Security Event Investigation")
+
+st.write(
+    "Search for a specific security event using its Event ID."
+)
+
+event_id_search = st.text_input(
+    "Enter Event ID",
+    placeholder="Example: c2b0882e-81ff-4e42-8f0d-e1ee2d2905a1",
+    key="investigation_event_id"
+)
+
+if st.button("Investigate Event"):
+
+    if not event_id_search.strip():
+        st.warning("Please enter an Event ID.")
+
+    else:
+        selected_event = get_security_event_by_id(
+            event_id_search.strip()
+        )
+
+        if selected_event is None:
+            st.error("No security event found with this Event ID.")
+
+        else:
+            st.success("Security event found successfully!")
+
+            # Display event decision and severity
+            decision = selected_event["decision"].upper()
+            severity = selected_event["severity"].upper()
+
+            st.write(f"**Decision:** {decision}")
+            st.write(f"**Severity:** {severity}")
+
+            st.divider()
+
+            # Display event details
+            st.write("### Event Details")
+
+            detail_col1, detail_col2 = st.columns(2)
+
+            with detail_col1:
+                st.write("**Event ID**")
+                st.code(selected_event["event_id"])
+
+                st.write("**Request ID**")
+                st.code(selected_event["request_id"])
+
+                st.write("**User ID**")
+                st.write(selected_event["user_id"])
+
+                st.write("**Event Type**")
+                st.write(selected_event["event_type"])
+
+            with detail_col2:
+                st.write("**Decision**")
+                st.write(decision)
+
+                st.write("**Severity**")
+                st.write(severity)
+
+                st.write("**Threat Category**")
+                st.write(
+                    selected_event["threat_category"]
+                    or "Not available"
+                )
+
+                st.write("**Threat Score**")
+                st.write(
+                    selected_event["threat_score"]
+                    if selected_event["threat_score"] is not None
+                    else "Not available"
+                )
+
+            st.write("**Timestamp**")
+            st.code(selected_event["timestamp"])
+
