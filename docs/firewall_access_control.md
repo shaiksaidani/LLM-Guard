@@ -44,3 +44,46 @@ if not decision.allowed:
 
 - The rate limiter is in-memory, so it resets when the server restarts.
 - The role must come from authentication, never from client input.
+
+
+## Pipeline integration
+
+`SecurityPipeline.analyze_prompt()` now accepts an optional `role` argument.
+When `role` is given, access control runs first, before DLP, the firewall rules
+and the AI classifier. When `role` is `None`, the old behaviour is kept.
+
+Order of checks:
+
+1. Type and empty check
+2. Access control (role, rate limit, role-based length, control characters)
+3. DLP masking
+4. Prompt normalization (unicode and zero-width characters), used for screening only
+5. Firewall rules engine (guest treats FLAG as BLOCK)
+6. AI jailbreak classifier
+
+### API example
+
+```json
+POST /api/v1/chat
+{
+  "prompt": "What is Python?",
+  "user_id": "u1",
+  "role": "user"
+}
+```
+
+Access-control denials return `status: "blocked"` with
+`detection_category: "ACCESS_CONTROL"` and one of these rule ids:
+
+| Rule id | Meaning |
+|---|---|
+| `FW-RBAC-001` | Unknown role |
+| `FW-RATE-001` | Rate limit exceeded |
+| `FW-RBAC-002` | Prompt too long for the role |
+| `FW-VAL-002` | Control characters in prompt |
+| `FW-VAL-003` | Excessive repeated characters |
+
+### Integration notes
+
+- `role` is currently sent by the client. In production it must come from authentication.
+- The firewall engine caps prompts at 4000 characters, so the admin limit of 8000 is not reachable yet.
