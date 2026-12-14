@@ -1,5 +1,6 @@
 
 import pytest
+import sqlite3
 
 from modules.monitoring import storage
 
@@ -36,6 +37,10 @@ def sample_event():
         "timestamp": "2026-12-07T10:00:00+00:00"
     }
 
+
+# --------------------------------------------------
+# Existing Storage Tests
+# --------------------------------------------------
 
 def test_database_initialization(test_database):
     assert test_database.exists()
@@ -107,8 +112,6 @@ def test_invalid_retrieval_limit(test_database, limit):
 # --------------------------------------------------
 
 def test_retrieve_event_by_id(test_database):
-    """Test retrieving an existing event by its ID."""
-
     event = sample_event()
 
     storage.save_security_event(event)
@@ -126,8 +129,6 @@ def test_retrieve_event_by_id(test_database):
 
 
 def test_retrieve_nonexistent_event_by_id(test_database):
-    """Test lookup when the event does not exist."""
-
     result = storage.get_security_event_by_id(
         "INVALID-EVENT-ID"
     )
@@ -140,15 +141,11 @@ def test_retrieve_nonexistent_event_by_id(test_database):
     ["", "   ", None, 123]
 )
 def test_invalid_event_id(test_database, event_id):
-    """Test validation of invalid event IDs."""
-
     with pytest.raises(ValueError):
         storage.get_security_event_by_id(event_id)
 
 
 def test_event_lookup_does_not_modify_database(test_database):
-    """Ensure event lookup does not modify stored events."""
-
     event = sample_event()
 
     storage.save_security_event(event)
@@ -159,3 +156,65 @@ def test_event_lookup_does_not_modify_database(test_database):
 
     assert len(events) == 1
     assert events[0]["event_id"] == event["event_id"]
+
+
+# --------------------------------------------------
+# Day 12 - Storage Security Tests
+# --------------------------------------------------
+
+def test_duplicate_event_id(test_database):
+    """Duplicate event IDs should not create duplicate records."""
+
+    event = sample_event()
+
+    storage.save_security_event(event)
+
+    with pytest.raises(sqlite3.IntegrityError):
+        storage.save_security_event(event)
+
+    events = storage.get_security_events()
+
+    assert len(events) == 1
+    assert events[0]["event_id"] == event["event_id"]
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "event_id",
+        "request_id",
+        "user_id",
+        "event_type",
+        "decision",
+        "severity",
+        "timestamp"
+    ]
+)
+def test_empty_required_fields(test_database, field):
+    """Empty required fields should be rejected."""
+
+    event = sample_event()
+    event[field] = "   "
+
+    with pytest.raises(ValueError):
+        storage.save_security_event(event)
+@pytest.mark.parametrize(
+    "threat_score",
+    [-1, 101, True, False, "85", 85.5]
+)
+def test_invalid_threat_score(test_database, threat_score):
+    event = sample_event()
+    event["threat_score"] = threat_score
+
+    with pytest.raises(ValueError):
+        storage.save_security_event(event)
+
+
+@pytest.mark.parametrize("threat_score", [0, 50, 100, None])
+def test_valid_threat_score(test_database, threat_score):
+    event = sample_event()
+    event["threat_score"] = threat_score
+
+    saved_id = storage.save_security_event(event)
+
+    assert saved_id == event["event_id"]

@@ -43,7 +43,8 @@ def initialize_database():
 
 def save_security_event(event):
     """
-    Save a security event dictionary into SQLite.
+    Validate and save a security event to the database.
+    Returns the event ID after successful insertion.
     """
 
     required_fields = [
@@ -56,12 +57,29 @@ def save_security_event(event):
         "timestamp"
     ]
 
+    # Validate event type
     if not isinstance(event, dict):
         raise ValueError("Event must be a dictionary")
 
+    # Validate required fields
     for field in required_fields:
+
         if field not in event or event[field] is None:
             raise ValueError(f"Missing required field: {field}")
+
+        if not isinstance(event[field], str) or not event[field].strip():
+            raise ValueError(f"Invalid required field: {field}")
+
+    # Validate threat score
+    threat_score = event.get("threat_score")
+
+    if threat_score is not None:
+
+        if isinstance(threat_score, bool) or not isinstance(threat_score, int):
+            raise ValueError("Threat score must be an integer")
+
+        if not 0 <= threat_score <= 100:
+            raise ValueError("Threat score must be between 0 and 100")
 
     connection = sqlite3.connect(DATABASE_PATH)
 
@@ -89,7 +107,7 @@ def save_security_event(event):
             event["decision"],
             event["severity"],
             event.get("threat_category"),
-            event.get("threat_score"),
+            threat_score,
             event["timestamp"]
         ))
 
@@ -103,11 +121,17 @@ def save_security_event(event):
 
 def get_security_events(limit=100):
     """
-    Retrieve the latest security events from SQLite.
+    Retrieve security events from the database.
+    Events are returned in descending timestamp order.
     """
 
-    if isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0:
-        raise ValueError("limit must be a positive integer")
+    # Validate retrieval limit
+    if (
+        isinstance(limit, bool)
+        or not isinstance(limit, int)
+        or limit <= 0
+    ):
+        raise ValueError("Limit must be a positive integer")
 
     connection = sqlite3.connect(DATABASE_PATH)
 
@@ -122,9 +146,9 @@ def get_security_events(limit=100):
             LIMIT ?
         """, (limit,))
 
-        events = [dict(row) for row in cursor.fetchall()]
+        events = cursor.fetchall()
 
-        return events
+        return [dict(event) for event in events]
 
     finally:
         connection.close()
@@ -132,9 +156,11 @@ def get_security_events(limit=100):
 
 def get_security_event_by_id(event_id):
     """
-    Retrieve one security event using its event ID.
+    Retrieve one security event using its unique event ID.
+    Returns the event as a dictionary or None if not found.
     """
 
+    # Validate event ID
     if not isinstance(event_id, str) or not event_id.strip():
         raise ValueError("event_id must be a non-empty string")
 
