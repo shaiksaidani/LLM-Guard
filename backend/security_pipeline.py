@@ -17,7 +17,7 @@ import uuid
 
 from backend.firewall import FirewallEngine, FirewallEvaluationResult, RuleAction
 from backend.firewall.access_control import AccessControl, access_control as default_access_control
-from backend.firewall.normalizer import normalize_prompt
+from backend.firewall.normalizer import deobfuscate_leetspeak, normalize_prompt
 from modules.dlp import DLP, MaskingMode
 
 # Dynamically load ai-security/predict.py (folder name contains hyphen)
@@ -181,6 +181,14 @@ class SecurityPipeline:
         fw_result: FirewallEvaluationResult = self.firewall_engine.evaluate(
             screened_prompt, request_id=req_id
         )
+        # Second pass on a leetspeak-decoded copy (e.g. "1gn0re pr3vious ...").
+        # It is a separate pass so legitimate words such as "base64" are never rewritten
+        # in the main pass, and the AI classifier still sees the normal screened text.
+        leet_prompt = deobfuscate_leetspeak(screened_prompt)
+        if leet_prompt != screened_prompt and fw_result.allowed:
+            leet_result = self.firewall_engine.evaluate(leet_prompt, request_id=req_id)
+            if not leet_result.allowed:
+                fw_result = leet_result
         # Strict roles (e.g. guest) treat FLAG as BLOCK
         blocked_by_role = (
             access_policy is not None
