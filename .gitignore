@@ -20,3 +20,5 @@ node_modules/
 
 # Frontend build output
 frontend/dist/
+# Python 3.11 virtual environment
+.venv311/
