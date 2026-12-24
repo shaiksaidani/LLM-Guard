@@ -49,6 +49,8 @@ def record_request_result(request_id, user_id, status):
     Convert a request-processing status into a monitoring event.
 
     Supported statuses: success, blocked, error.
+    Status matching is case-insensitive and ignores surrounding spaces.
+
     Does not accept or store prompt/response content.
     """
 
@@ -76,10 +78,22 @@ def record_request_result(request_id, user_id, status):
         },
     }
 
-    if not isinstance(status, str) or status.lower() not in status_mapping:
-        raise ValueError("Status must be success, blocked, or error")
+    # Validate the input type.
+    if not isinstance(status, str):
+        raise ValueError(
+            "Status must be success, blocked, or error"
+        )
 
-    event_details = status_mapping[status.lower()]
+    # Normalize status to support uppercase and extra spaces.
+    normalized_status = status.strip().lower()
+
+    # Validate the normalized status.
+    if normalized_status not in status_mapping:
+        raise ValueError(
+            "Status must be success, blocked, or error"
+        )
+
+    event_details = status_mapping[normalized_status]
 
     return record_monitoring_event(
         request_id=request_id,

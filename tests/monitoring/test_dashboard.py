@@ -33,7 +33,7 @@ def test_dashboard_loads_with_empty_database(tmp_path, monkeypatch):
     st.cache_data.clear()
 
     app = AppTest.from_file(str(DASHBOARD_PATH))
-    app.run()
+    app.run(timeout=10)
 
     assert not app.exception
 
