@@ -59,6 +59,9 @@ def test_record_monitoring_event(isolated_database):
         ("success", "allowed", "REQUEST_COMPLETED"),
         ("blocked", "blocked", "REQUEST_BLOCKED"),
         ("error", "error", "REQUEST_ERROR"),
+        ("SUCCESS", "allowed", "REQUEST_COMPLETED"),
+        (" BLOCKED ", "blocked", "REQUEST_BLOCKED"),
+        (" ERROR ", "error", "REQUEST_ERROR"),
     ],
 )
 def test_record_request_result(
@@ -70,7 +73,7 @@ def test_record_request_result(
     """Test mapping request statuses to monitoring events."""
 
     event_id = record_request_result(
-        request_id=f"REQ-{status.upper()}-001",
+        request_id=f"REQ-{status.strip().upper()}-001",
         user_id="test-user",
         status=status,
     )
