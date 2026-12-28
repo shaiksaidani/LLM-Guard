@@ -2,8 +2,8 @@
 """
 Integration between the monitoring logger and SQLite storage.
 
-This module records security-event metadata without storing
-raw prompts or LLM response content.
+Records security-event and DLP metadata without storing
+raw prompts, LLM responses, or sensitive detection values.
 """
 
 from modules.monitoring.logger import log_security_event
@@ -21,9 +21,17 @@ def record_monitoring_event(
     severity="INFO",
     threat_category=None,
     threat_score=None,
+    module=None,
+    dlp_sensitive_data_detected=None,
+    dlp_detection_count=None,
+    dlp_categories=None,
+    dlp_risk_level=None,
 ):
     """
     Create and persist a security monitoring event.
+
+    Optional DLP metadata contains category names and
+    detection summaries only, never sensitive values.
 
     Returns:
         The ID of the saved event.
@@ -37,6 +45,11 @@ def record_monitoring_event(
         severity=severity,
         threat_category=threat_category,
         threat_score=threat_score,
+        module=module,
+        dlp_sensitive_data_detected=dlp_sensitive_data_detected,
+        dlp_detection_count=dlp_detection_count,
+        dlp_categories=dlp_categories,
+        dlp_risk_level=dlp_risk_level,
     )
 
     initialize_database()
@@ -78,16 +91,13 @@ def record_request_result(request_id, user_id, status):
         },
     }
 
-    # Validate the input type.
     if not isinstance(status, str):
         raise ValueError(
             "Status must be success, blocked, or error"
         )
 
-    # Normalize status to support uppercase and extra spaces.
     normalized_status = status.strip().lower()
 
-    # Validate the normalized status.
     if normalized_status not in status_mapping:
         raise ValueError(
             "Status must be success, blocked, or error"

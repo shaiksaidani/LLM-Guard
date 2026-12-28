@@ -22,6 +22,7 @@ from modules.monitoring.statistics import (
 
 from modules.monitoring.dashboard.dashboard_helpers import (
     load_dashboard_events,
+    calculate_dlp_statistics,
 )
 
 
@@ -39,7 +40,7 @@ st.title("LLM-Guard Security Dashboard")
 
 st.caption(
     "Monitor security events, blocked requests, "
-    "and threat severity."
+    "threat severity, and data loss prevention activity."
 )
 
 
@@ -118,6 +119,81 @@ except Exception:
     st.error(
         "Unable to calculate monitoring statistics. "
         "Please check the database."
+    )
+
+
+# --------------------------------------------------
+# DLP Monitoring Analytics
+# --------------------------------------------------
+
+st.divider()
+st.subheader("Data Loss Prevention (DLP) Analytics")
+
+try:
+    dlp_statistics = calculate_dlp_statistics(events)
+
+    dlp_col1, dlp_col2, dlp_col3 = st.columns(3)
+
+    dlp_col1.metric(
+        "Total DLP Scans",
+        dlp_statistics["total_scans"],
+    )
+
+    dlp_col2.metric(
+        "Sensitive Data Detected",
+        dlp_statistics["detected_scans"],
+    )
+
+    dlp_col3.metric(
+        "Clean DLP Scans",
+        dlp_statistics["clean_scans"],
+    )
+
+    dlp_chart_col1, dlp_chart_col2 = st.columns(2)
+
+    with dlp_chart_col1:
+
+        st.write("**DLP Detection Categories**")
+
+        if dlp_statistics["categories"]:
+
+            category_df = pd.DataFrame(
+                list(dlp_statistics["categories"].items()),
+                columns=["Category", "Detection Count"],
+            )
+
+            st.bar_chart(
+                category_df.set_index("Category")
+            )
+
+        else:
+            st.info(
+                "No DLP detection categories available."
+            )
+
+    with dlp_chart_col2:
+
+        st.write("**DLP Risk-Level Distribution**")
+
+        if dlp_statistics["risk_levels"]:
+
+            risk_df = pd.DataFrame(
+                list(dlp_statistics["risk_levels"].items()),
+                columns=["Risk Level", "Event Count"],
+            )
+
+            st.bar_chart(
+                risk_df.set_index("Risk Level")
+            )
+
+        else:
+            st.info(
+                "No DLP risk-level information available."
+            )
+
+except Exception:
+    st.warning(
+        "DLP analytics are currently unavailable."
     )
 
 
@@ -562,6 +638,9 @@ if st.button("Investigate Event"):
                     st.write("**Event Type**")
                     st.write(selected_event.get("event_type") or "N/A")
 
+                    st.write("**Module**")
+                    st.write(selected_event.get("module") or "N/A")
+
                 with detail_col2:
 
                     st.write("**Decision**")
@@ -587,3 +666,49 @@ if st.button("Investigate Event"):
 
                 st.write("**Timestamp**")
                 st.code(selected_event.get("timestamp", "N/A"))
+
+                # ------------------------------------------
+                # DLP Event Details
+                # ------------------------------------------
+
+                st.divider()
+                st.write("### DLP Detection Details")
+
+                dlp_detected = selected_event.get(
+                    "dlp_sensitive_data_detected"
+                )
+
+                if dlp_detected is True:
+                    st.warning(
+                        "Sensitive data was detected in this event."
+                    )
+
+                elif dlp_detected is False:
+                    st.success(
+                        "No sensitive data was detected."
+                    )
+
+                else:
+                    st.info(
+                        "DLP detection information is not available."
+                    )
+
+                st.write(
+                    "**DLP Detection Count:**",
+                    selected_event.get("dlp_detection_count")
+                    if selected_event.get("dlp_detection_count") is not None
+                    else "Not available",
+                )
+
+                st.write(
+                    "**DLP Categories:**",
+                    ", ".join(
+                        selected_event.get("dlp_categories") or []
+                    ) or "Not available",
+                )
+
+                st.write(
+                    "**DLP Risk Level:**",
+                    selected_event.get("dlp_risk_level")
+                    or "Not available",
+                )

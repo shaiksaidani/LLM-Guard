@@ -28,11 +28,19 @@ def log_security_event(
     decision,
     severity="INFO",
     threat_category=None,
-    threat_score=None
+    threat_score=None,
+    module=None,
+    dlp_sensitive_data_detected=None,
+    dlp_detection_count=None,
+    dlp_categories=None,
+    dlp_risk_level=None
 ):
     """
     Record security event metadata without storing
-    raw prompts or LLM response content.
+    raw prompts, LLM responses, or sensitive values.
+
+    DLP metadata is optional to preserve compatibility
+    with existing monitoring integrations.
     """
 
     # Validate required fields
@@ -76,6 +84,78 @@ def log_security_event(
         if not 0 <= threat_score <= 100:
             raise ValueError("Threat score must be between 0 and 100")
 
+    # Validate module
+    if module is not None:
+        if not isinstance(module, str) or not module.strip():
+            raise ValueError("Module must be a non-empty string")
+
+        if len(module) > 64:
+            raise ValueError("Module name is too long")
+
+        module = module.strip().upper()
+
+    # Validate DLP detection flag
+    if dlp_sensitive_data_detected is not None:
+        if not isinstance(dlp_sensitive_data_detected, bool):
+            raise ValueError(
+                "DLP sensitive-data flag must be a boolean"
+            )
+
+    # Validate DLP detection count
+    if dlp_detection_count is not None:
+        if (
+            isinstance(dlp_detection_count, bool)
+            or not isinstance(dlp_detection_count, int)
+            or dlp_detection_count < 0
+        ):
+            raise ValueError(
+                "DLP detection count must be a non-negative integer"
+            )
+
+    # Validate DLP categories using known category identifiers.
+    valid_dlp_categories = {
+        "EMAIL",
+        "PHONE_IN",
+        "PHONE_INTL",
+        "IPV4",
+        "API_KEY",
+        "AADHAAR",
+        "CARD",
+        "PASSWORD_KV"
+    }
+
+    if dlp_categories is not None:
+        if not isinstance(dlp_categories, (list, tuple)):
+            raise ValueError("DLP categories must be a list or tuple")
+
+        normalized_categories = []
+
+        for category in dlp_categories:
+            if (
+                not isinstance(category, str)
+                or category.strip().upper() not in valid_dlp_categories
+            ):
+                raise ValueError("Invalid DLP category")
+
+            normalized_categories.append(category.strip().upper())
+
+        # Remove duplicate category names
+        dlp_categories = sorted(set(normalized_categories))
+
+    # Validate DLP risk level
+    valid_dlp_risk_levels = {
+        "LOW", "MEDIUM", "HIGH", "CRITICAL"
+    }
+
+    if dlp_risk_level is not None:
+        if (
+            not isinstance(dlp_risk_level, str)
+            or dlp_risk_level.upper() not in valid_dlp_risk_levels
+        ):
+            raise ValueError("Invalid DLP risk level")
+
+        dlp_risk_level = dlp_risk_level.upper()
+
     # Create security event
     event = {
         "event_id": str(uuid.uuid4()),
@@ -86,7 +166,14 @@ def log_security_event(
         "severity": severity,
         "threat_category": threat_category,
         "threat_score": threat_score,
-        "timestamp": datetime.now(timezone.utc).isoformat()
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+
+        # Optional module and DLP metadata
+        "module": module,
+        "dlp_sensitive_data_detected": dlp_sensitive_data_detected,
+        "dlp_detection_count": dlp_detection_count,
+        "dlp_categories": dlp_categories,
+        "dlp_risk_level": dlp_risk_level
     }
 
     # Map security severity to Python logging levels
