@@ -66,3 +66,76 @@ def test_dashboard_handles_database_loading_failure():
     except RuntimeError as error:
         assert str(error) == "Database connection failed"
 
+from modules.monitoring.dashboard.dashboard_helpers import (
+    calculate_dlp_statistics,
+)
+
+
+def test_calculate_dlp_statistics():
+    """Calculate DLP scans, detections, categories, and risk levels."""
+
+    events = [
+        {
+            "module": "DLP",
+            "dlp_sensitive_data_detected": True,
+            "dlp_categories": ["EMAIL", "API_KEY"],
+            "dlp_risk_level": "CRITICAL",
+        },
+        {
+            "module": "DLP",
+            "dlp_sensitive_data_detected": False,
+            "dlp_categories": [],
+            "dlp_risk_level": "LOW",
+        },
+        {
+            "module": "THREAT_DETECTION",
+            "dlp_sensitive_data_detected": True,
+            "dlp_categories": ["AADHAAR"],
+            "dlp_risk_level": "HIGH",
+        },
+    ]
+
+    result = calculate_dlp_statistics(events)
+
+    assert result["total_scans"] == 2
+    assert result["detected_scans"] == 1
+    assert result["clean_scans"] == 1
+    assert result["categories"] == {
+        "EMAIL": 1,
+        "API_KEY": 1,
+    }
+    assert result["risk_levels"] == {
+        "CRITICAL": 1,
+        "LOW": 1,
+    }
+
+
+def test_calculate_dlp_statistics_with_empty_events():
+    """Return zero counts when no events exist."""
+
+    result = calculate_dlp_statistics([])
+
+    assert result == {
+        "total_scans": 0,
+        "detected_scans": 0,
+        "clean_scans": 0,
+        "categories": {},
+        "risk_levels": {},
+    }
+
+
+def test_calculate_dlp_statistics_with_missing_metadata():
+    """Handle older DLP events without optional metadata."""
+
+    events = [
+        {"module": "DLP"},
+        {"module": "DLP", "dlp_sensitive_data_detected": None},
+    ]
+
+    result = calculate_dlp_statistics(events)
+
+    assert result["total_scans"] == 2
+    assert result["detected_scans"] == 0
+    assert result["clean_scans"] == 2
+    assert result["categories"] == {}
+    assert result["risk_levels"] == {}

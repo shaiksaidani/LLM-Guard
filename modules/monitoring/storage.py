@@ -1,4 +1,5 @@
 
+import json
 import sqlite3
 from pathlib import Path
 
@@ -9,11 +10,31 @@ DATABASE_PATH = (
     / "llm_guard_monitoring.db"
 )
 
+VALID_DLP_CATEGORIES = {
+    "EMAIL",
+    "PHONE_IN",
+    "PHONE_INTL",
+    "IPV4",
+    "API_KEY",
+    "AADHAAR",
+    "CARD",
+    "PASSWORD_KV"
+}
+
+VALID_DLP_RISK_LEVELS = {
+    "LOW",
+    "MEDIUM",
+    "HIGH",
+    "CRITICAL"
+}
+
 
 def initialize_database():
     """
-    Create the monitoring database and security_events table
-    if they do not already exist.
+    Create the monitoring database and security_events table.
+
+    Apply additive schema migrations when optional columns
+    are missing. Existing records are preserved.
     """
 
     connection = sqlite3.connect(DATABASE_PATH)
@@ -35,10 +56,127 @@ def initialize_database():
             )
         """)
 
+        # Add optional metadata columns to existing databases.
+        cursor.execute("PRAGMA table_info(security_events)")
+        existing_columns = {
+            column[1] for column in cursor.fetchall()
+        }
+
+        migrations = {
+            "module": "TEXT",
+            "dlp_sensitive_data_detected": "INTEGER",
+            "dlp_detection_count": "INTEGER",
+            "dlp_categories": "TEXT",
+            "dlp_risk_level": "TEXT"
+        }
+
+        for column_name, column_type in migrations.items():
+            if column_name not in existing_columns:
+                cursor.execute(
+                    f"ALTER TABLE security_events "
+                    f"ADD COLUMN {column_name} {column_type}"
+                )
+
         connection.commit()
 
     finally:
         connection.close()
+
+
+def _validate_dlp_metadata(event):
+    """Validate optional DLP metadata before database insertion."""
+
+    module = event.get("module")
+
+    if module is not None:
+        if not isinstance(module, str) or not module.strip():
+            raise ValueError("Module must be a non-empty string")
+
+    detected = event.get("dlp_sensitive_data_detected")
+
+    if detected is not None and not isinstance(detected, bool):
+        raise ValueError("DLP detection flag must be a boolean")
+
+    detection_count = event.get("dlp_detection_count")
+
+    if detection_count is not None:
+        if (
+            isinstance(detection_count, bool)
+            or not isinstance(detection_count, int)
+            or detection_count < 0
+        ):
+            raise ValueError(
+                "DLP detection count must be a non-negative integer"
+            )
+
+    categories = event.get("dlp_categories")
+
+    if categories is not None:
+        if not isinstance(categories, (list, tuple)):
+            raise ValueError("DLP categories must be a list or tuple")
+
+        for category in categories:
+            if (
+                not isinstance(category, str)
+                or category.strip().upper() not in VALID_DLP_CATEGORIES
+            ):
+                raise ValueError("Invalid DLP category")
+
+    risk_level = event.get("dlp_risk_level")
+
+    if risk_level is not None:
+        if (
+            not isinstance(risk_level, str)
+            or risk_level.upper() not in VALID_DLP_RISK_LEVELS
+        ):
+            raise ValueError("Invalid DLP risk level")
+
+
+def _convert_event_for_storage(event):
+    """Convert optional metadata into SQLite-compatible values."""
+
+    categories = event.get("dlp_categories")
+
+    return (
+        event.get("module"),
+        (
+            int(event["dlp_sensitive_data_detected"])
+            if event.get("dlp_sensitive_data_detected") is not None
+            else None
+        ),
+        event.get("dlp_detection_count"),
+        (
+            json.dumps(sorted({
+                category.strip().upper()
+                for category in categories
+            }))
+            if categories is not None
+            else None
+        ),
+        (
+            event["dlp_risk_level"].upper()
+            if event.get("dlp_risk_level") is not None
+            else None
+        )
+    )
+
+
+def _convert_event_from_database(event):
+    """Convert database values into Python event metadata."""
+
+    result = dict(event)
+
+    detected = result.get("dlp_sensitive_data_detected")
+
+    if detected is not None:
+        result["dlp_sensitive_data_detected"] = bool(detected)
+
+    categories = result.get("dlp_categories")
+
+    if categories is not None:
+        result["dlp_categories"] = json.loads(categories)
+
+    return result
 
 
 def save_security_event(event):
@@ -57,7 +195,6 @@ def save_security_event(event):
         "timestamp"
     ]
 
-    # Validate event type
     if not isinstance(event, dict):
         raise ValueError("Event must be a dictionary")
 
@@ -74,12 +211,16 @@ def save_security_event(event):
     threat_score = event.get("threat_score")
 
     if threat_score is not None:
-
         if isinstance(threat_score, bool) or not isinstance(threat_score, int):
             raise ValueError("Threat score must be an integer")
 
         if not 0 <= threat_score <= 100:
             raise ValueError("Threat score must be between 0 and 100")
+
+    # Validate optional DLP metadata
+    _validate_dlp_metadata(event)
+
+    dlp_metadata = _convert_event_for_storage(event)
 
     connection = sqlite3.connect(DATABASE_PATH)
 
@@ -96,9 +237,14 @@ def save_security_event(event):
                 severity,
                 threat_category,
                 threat_score,
-                timestamp
+                timestamp,
+                module,
+                dlp_sensitive_data_detected,
+                dlp_detection_count,
+                dlp_categories,
+                dlp_risk_level
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
             event["event_id"],
             event["request_id"],
@@ -108,7 +254,8 @@ def save_security_event(event):
             event["severity"],
             event.get("threat_category"),
             threat_score,
-            event["timestamp"]
+            event["timestamp"],
+            *dlp_metadata
         ))
 
         connection.commit()
@@ -125,7 +272,6 @@ def get_security_events(limit=100):
     Events are returned in descending timestamp order.
     """
 
-    # Validate retrieval limit
     if (
         isinstance(limit, bool)
         or not isinstance(limit, int)
@@ -148,7 +294,10 @@ def get_security_events(limit=100):
 
         events = cursor.fetchall()
 
-        return [dict(event) for event in events]
+        return [
+            _convert_event_from_database(event)
+            for event in events
+        ]
 
     finally:
         connection.close()
@@ -160,7 +309,6 @@ def get_security_event_by_id(event_id):
     Returns the event as a dictionary or None if not found.
     """
 
-    # Validate event ID
     if not isinstance(event_id, str) or not event_id.strip():
         raise ValueError("event_id must be a non-empty string")
 
@@ -178,7 +326,11 @@ def get_security_event_by_id(event_id):
 
         event = cursor.fetchone()
 
-        return dict(event) if event is not None else None
+        return (
+            _convert_event_from_database(event)
+            if event is not None
+            else None
+        )
 
     finally:
         connection.close()
